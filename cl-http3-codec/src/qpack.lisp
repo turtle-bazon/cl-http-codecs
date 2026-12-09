@@ -269,12 +269,6 @@
                      (return-from %qpack-decode-int (values value pos))))
           (values nil nil)))))
 
-(defun %qpack-encode-string (string huffman)
-  (let* ((raw (%qpack-string-octets string))
-         (bytes (if huffman (%qpack-huffman-encode raw) raw))
-         (prefix (%qpack-encode-int (length bytes) 7 (if huffman #x80 0))))
-    (concatenate '(simple-array (unsigned-byte 8) (*)) prefix bytes)))
-
 (defun %qpack-decode-string* (octets pos end huffman-bit prefix-bits)
   "Decode a string whose H bit and length prefix are given.
 Returns (values string next-pos) or NIL when the input is cut off."
@@ -311,12 +305,23 @@ Returns (values string next-pos) or NIL when the input is cut off."
   (member name *qpack-sensitive-headers* :test #'string-equal))
 
 (defun %qpack-append-int (buffer value prefix-bits flags)
-  (loop for b across (%qpack-encode-int value prefix-bits flags)
-        do (vector-push-extend b buffer)))
+  (let ((max (1- (ash 1 prefix-bits))))
+    (if (< value max)
+        (vector-push-extend (logior flags value) buffer)
+        (progn
+          (vector-push-extend (logior flags max) buffer)
+          (let ((rest (- value max)))
+            (loop while (>= rest 128)
+                  do (vector-push-extend (logior #x80 (logand rest #x7F)) buffer)
+                     (setf rest (ash rest -7)))
+            (vector-push-extend rest buffer))))))
 
 (defun %qpack-append-string (buffer string huffman)
-  (loop for b across (%qpack-encode-string string huffman)
-        do (vector-push-extend b buffer)))
+  (let* ((raw (%qpack-string-octets string))
+         (bytes (if huffman (%qpack-huffman-encode raw) raw)))
+    (%qpack-append-int buffer (length bytes) 7 (if huffman #x80 0))
+    (loop for b across bytes
+          do (vector-push-extend b buffer))))
 
 (defun %qpack-encoder-insert (encoder name value huffman)
   "Queue an Insert instruction and add NAME/VALUE to the encoder table."
