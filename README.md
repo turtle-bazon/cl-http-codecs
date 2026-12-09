@@ -33,7 +33,7 @@ Then load one of them:
 ```
 
 The HTTP/1, HTTP/2 and HTTP/3 systems have no external dependencies.
-`cl-websocket-codec` depends on `ironclad-unsafe` and `cl-base64`.
+`cl-websocket-codec` depends on `ironclad` and `cl-base64`.
 
 The examples use `usocket` 0.9.0 or newer and its stream-socket
 `socket-send`/`socket-receive` functions for binary data.

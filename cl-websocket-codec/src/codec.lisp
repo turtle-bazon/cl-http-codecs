@@ -152,7 +152,7 @@ that need strictness run VALID-UTF8-OCTETS-P first."
 (defun accept-key (key)
   "Compute Sec-WebSocket-Accept for the client's Sec-WebSocket-Key KEY."
   (cl-base64:usb8-array-to-base64-string
-   (ironclad-unsafe:digest-sequence
+   (ironclad:digest-sequence
     :sha1 (utf8-octets (concatenate 'string key +magic+)))))
 
 (defun valid-key-p (key)
