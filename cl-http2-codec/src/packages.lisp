@@ -70,7 +70,10 @@
    #:hpack-encode-integer
    #:hpack-decode-integer
    #:hpack-encode-string
+   #:hpack-encode-string-huffman
    #:hpack-decode-string
+   #:hpack-huffman-encode
+   #:hpack-huffman-decode
    #:static-table-entry
    ;; Settings
    #:settings

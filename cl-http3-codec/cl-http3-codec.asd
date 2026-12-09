@@ -9,5 +9,6 @@
                 :serial t
                 :components ((:file "packages")
                              (:file "varint")
+                             (:file "huffman")
                              (:file "frames")
                              (:file "qpack")))))

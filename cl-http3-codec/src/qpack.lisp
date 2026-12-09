@@ -1,30 +1,9 @@
 (in-package #:cl-http3-codec)
 
-;;; ---- QPACK static table (RFC 9204 Appendix A, 99 entries, 0-indexed) ----
-;;; Simplified: only a subset of common entries.
-
 (defparameter *qpack-static-table*
-  #(("" "")
+  #(
     (":authority" "")
     (":path" "/")
-    (":method" "GET")
-    (":method" "POST")
-    (":method" "CONNECT")
-    (":method" "OPTIONS")
-    (":method" "HEAD")
-    (":method" "PUT")
-    (":method" "DELETE")
-    (":method" "TRACE")
-    (":scheme" "http")
-    (":scheme" "https")
-    (":status" "103")
-    (":status" "200")
-    (":status" "304")
-    (":status" "404")
-    (":status" "501")
-    (":status" "505")
-    ("accept" "")
-    ("accept-encoding" "gzip, deflate, br")
     ("age" "0")
     ("content-disposition" "")
     ("content-length" "0")
@@ -34,46 +13,31 @@
     ("if-modified-since" "")
     ("if-none-match" "")
     ("last-modified" "")
+    ("link" "")
     ("location" "")
     ("referer" "")
     ("set-cookie" "")
-    ("content-type" "application/dns-message")
-    ("content-type" "application/javascript")
-    ("content-type" "application/json")
-    ("content-type" "application/x-www-form-urlencoded")
-    ("content-type" "application/xml")
-    ("content-type" "image/jpeg")
-    ("content-type" "image/png")
-    ("content-type" "text/css")
-    ("content-type" "text/html; charset=utf-8")
-    ("content-type" "text/plain")
-    ("content-type" "text/plain;charset=utf-8")
-    ("vary" "accept-encoding")
-    ("vary" "")
-    ("x-content-type-options" "nosniff")
-    ("x-xss-protection" "0")
-    (":status" "100")
-    (":status" "204")
-    (":status" "206")
-    (":status" "302")
-    (":status" "400")
-    (":status" "403")
-    (":status" "421")
-    (":status" "425")
-    (":status" "502")
+    (":method" "CONNECT")
+    (":method" "DELETE")
+    (":method" "GET")
+    (":method" "HEAD")
+    (":method" "OPTIONS")
+    (":method" "POST")
+    (":method" "PUT")
+    (":scheme" "http")
+    (":scheme" "https")
+    (":status" "103")
+    (":status" "200")
+    (":status" "304")
+    (":status" "404")
     (":status" "503")
-    ("accept-language" "")
-    ("access-control-allow-credentials" "FALSE")
-    ("access-control-allow-credentials" "TRUE")
-    ("access-control-allow-headers" "")
-    ("access-control-allow-methods" "")
-    ("access-control-allow-origin" "")
-    ("access-control-expose-headers" "")
-    ("access-control-max-age" "0")
-    ("access-control-request-headers" "")
-    ("access-control-request-method" "")
-    ("alt-svc" "")
-    ("authorization" "")
+    ("accept" "*/*")
+    ("accept" "application/dns-message")
+    ("accept-encoding" "gzip, deflate, br")
+    ("accept-ranges" "bytes")
+    ("access-control-allow-headers" "cache-control")
+    ("access-control-allow-headers" "content-type")
+    ("access-control-allow-origin" "*")
     ("cache-control" "max-age=0")
     ("cache-control" "max-age=2592000")
     ("cache-control" "max-age=604800")
@@ -82,29 +46,75 @@
     ("cache-control" "public, max-age=31536000")
     ("content-encoding" "br")
     ("content-encoding" "gzip")
-    ("content-range" "")
-    ("dnt" "1")
+    ("content-type" "application/dns-message")
+    ("content-type" "application/javascript")
+    ("content-type" "application/json")
+    ("content-type" "application/x-www-form-urlencoded")
+    ("content-type" "image/gif")
+    ("content-type" "image/jpeg")
+    ("content-type" "image/png")
+    ("content-type" "text/css")
+    ("content-type" "text/html; charset=utf-8")
+    ("content-type" "text/plain")
+    ("content-type" "text/plain;charset=utf-8")
+    ("range" "bytes=0-")
+    ("strict-transport-security" "max-age=31536000")
+    ("strict-transport-security" "max-age=31536000; includesubdomains")
+    ("strict-transport-security" "max-age=31536000; includesubdomains; preload")
+    ("vary" "accept-encoding")
+    ("vary" "origin")
+    ("x-content-type-options" "nosniff")
+    ("x-xss-protection" "1; mode=block")
+    (":status" "100")
+    (":status" "204")
+    (":status" "206")
+    (":status" "302")
+    (":status" "400")
+    (":status" "403")
+    (":status" "421")
+    (":status" "425")
+    (":status" "500")
+    ("accept-language" "")
+    ("access-control-allow-credentials" "FALSE")
+    ("access-control-allow-credentials" "TRUE")
+    ("access-control-allow-headers" "*")
+    ("access-control-allow-methods" "get")
+    ("access-control-allow-methods" "get, post, options")
+    ("access-control-allow-methods" "options")
+    ("access-control-expose-headers" "content-length")
+    ("access-control-request-headers" "content-type")
+    ("access-control-request-method" "get")
+    ("access-control-request-method" "post")
+    ("alt-svc" "clear")
+    ("authorization" "")
+    ("content-security-policy" "script-src 'none'; object-src 'none'; base-uri 'none'")
     ("early-data" "1")
     ("expect-ct" "")
     ("forwarded" "")
     ("if-range" "")
     ("origin" "")
-    ("purpose" "")
+    ("purpose" "prefetch")
     ("server" "")
-    ("timing-allow-origin" "")
+    ("timing-allow-origin" "*")
     ("upgrade-insecure-requests" "1")
     ("user-agent" "")
     ("x-forwarded-for" "")
     ("x-frame-options" "deny")
     ("x-frame-options" "sameorigin")))
 
+
+;;; ---- QPACK field sections (RFC 9204) -------------------------------------
+;;; Static table only.  Dynamic-table references are rejected rather than
+;;; silently decoded as the wrong field.
+
+(defun %qpack-string-octets (string)
+  (map '(simple-array (unsigned-byte 8) (*)) #'char-code string))
+
 (defun qpack-static-table-entry (index)
-  "INDEX is 0-based. Returns (name . value) or NIL."
+  "INDEX is 0-based, as in RFC 9204 Appendix A."
   (when (and (>= index 0) (< index (length *qpack-static-table*)))
     (let ((entry (aref *qpack-static-table* index)))
       (cons (elt entry 0) (elt entry 1)))))
-
-;;; ---- QPACK encoder/decoder (static table only, no dynamic table) ----
 
 (defstruct (qpack-encoder (:constructor %make-qpack-encoder))
   (huffman nil))
@@ -112,11 +122,13 @@
 (defstruct (qpack-decoder (:constructor %make-qpack-decoder))
   (huffman nil))
 
-(defun make-qpack-encoder (&key) (%make-qpack-encoder))
-(defun make-qpack-decoder (&key) (%make-qpack-decoder))
+(defun make-qpack-encoder (&key (huffman nil))
+  (%make-qpack-encoder :huffman huffman))
 
-;;; QPACK integer and string primitives.  QPACK uses HPACK-style
-;;; prefixed integers, not the QUIC variable-length integer encoding.
+(defun make-qpack-decoder (&key)
+  (%make-qpack-decoder))
+
+;;; QPACK uses HPACK-style prefixed integers and strings (RFC 9204 4.1).
 
 (defun %qpack-encode-int (value prefix-bits first-byte)
   (let* ((limit (1- (ash 1 prefix-bits)))
@@ -152,118 +164,164 @@
                      (return-from %qpack-decode-int (values value pos))))
           (values nil nil)))))
 
-(defun %qpack-encode-string (string)
-  (let* ((bytes (map '(simple-array (unsigned-byte 8) (*)) #'char-code string))
-         (prefix (%qpack-encode-int (length bytes) 7 0)))
+(defun %qpack-encode-string (string huffman)
+  (let* ((raw (%qpack-string-octets string))
+         (bytes (if huffman (%qpack-huffman-encode raw) raw))
+         (prefix (%qpack-encode-int (length bytes) 7 (if huffman #x80 0))))
     (concatenate '(simple-array (unsigned-byte 8) (*)) prefix bytes)))
 
 (defun %qpack-decode-string (octets pos end)
-  "Decode an identity-coded string. Returns (values string next-pos) or NIL."
+  "Decode an RFC 9204 string. Returns (values string next-pos) or NIL."
   (when (>= pos end)
     (return-from %qpack-decode-string (values nil nil)))
-  (when (logbitp 7 (aref octets pos))
-    ;; Huffman is not implemented.
-    (return-from %qpack-decode-string (values nil nil)))
-  (multiple-value-bind (length next) (%qpack-decode-int octets pos end 7)
-    (when (null length)
-      (return-from %qpack-decode-string (values nil nil)))
-    (let ((stop (+ next length)))
-      (when (> stop end)
+  (let ((huffman (logbitp 7 (aref octets pos))))
+    (multiple-value-bind (length next) (%qpack-decode-int octets pos end 7)
+      (when (null length)
         (return-from %qpack-decode-string (values nil nil)))
-      (values (map 'string #'code-char (subseq octets next stop)) stop))))
-
-(defun qpack-encode (encoder headers)
-  "Encode headers into a QPACK field section (prefix + encoded fields)."
-  (declare (ignore encoder))
-  (let ((result (make-array 0 :element-type '(unsigned-byte 8)
-                              :fill-pointer t :adjustable t)))
-    ;; Prefix: Required Insert Count = 0, Delta Base = 0.
-    (vector-push-extend 0 result)
-    (vector-push-extend 0 result)
-    (dolist (header headers)
-      (let* ((name (car header))
-             (value (cdr header))
-             (idx (qpack-static-index name value))
-             (name-idx (qpack-static-name-index name)))
-        (cond
-          ;; Indexed field line: 1xxxxxxx, static index with a 7-bit prefix.
-          (idx
-           (loop for b across (%qpack-encode-int idx 7 #x80)
-                 do (vector-push-extend b result)))
-          ;; Literal with static name reference: 0101xxxx.
-          (name-idx
-           (loop for b across (%qpack-encode-int name-idx 4 #x50)
-                 do (vector-push-extend b result))
-           (loop for b across (%qpack-encode-string value)
-                 do (vector-push-extend b result)))
-          ;; Literal with literal name: 001xxxxx, 3-bit name length.
-          (t
-           (let* ((name-bytes
-                    (map '(simple-array (unsigned-byte 8) (*))
-                         #'char-code name))
-                  (prefix (%qpack-encode-int (length name-bytes) 3 #x20)))
-             (loop for b across prefix do (vector-push-extend b result))
-             (loop for b across name-bytes do (vector-push-extend b result))
-             (loop for b across (%qpack-encode-string value)
-                   do (vector-push-extend b result)))))))
-    (coerce result '(simple-array (unsigned-byte 8) (*)))))
+      (let ((stop (+ next length)))
+        (when (> stop end)
+          (return-from %qpack-decode-string (values nil nil)))
+        (let* ((raw (subseq octets next stop))
+               (decoded (if huffman (%qpack-huffman-decode raw) raw)))
+          (values (map 'string #'code-char decoded) stop))))))
 
 (defun qpack-static-index (name value)
-  "Return 0-based static index if (name value) found exactly, else NIL."
+  "Return the 0-based static index of an exact (NAME VALUE) match, or NIL."
   (dotimes (i (length *qpack-static-table*) nil)
     (let ((entry (aref *qpack-static-table* i)))
       (when (and (string= (elt entry 0) name) (string= (elt entry 1) value))
         (return i)))))
 
 (defun qpack-static-name-index (name)
-  "Return 0-based static index if name found (value may differ), else NIL."
+  "Return the 0-based static index of NAME, or NIL."
   (dotimes (i (length *qpack-static-table*) nil)
     (let ((entry (aref *qpack-static-table* i)))
       (when (string= (elt entry 0) name)
         (return i)))))
 
+(defparameter *qpack-sensitive-headers*
+  '("authorization" "proxy-authorization" "cookie" "set-cookie")
+  "Field names the encoder will not put in the dynamic table.")
+
+(defun qpack-sensitive-header-p (name)
+  (member name *qpack-sensitive-headers* :test #'string-equal))
+
+(defun qpack-encode (encoder headers)
+  "Encode HEADERS as a static-table QPACK field section.
+HEADERS are (NAME . VALUE) pairs.  The prefix has Required Insert Count 0
+and Delta Base 0, so the section references only the static table."
+  (let ((result (make-array 0 :element-type '(unsigned-byte 8)
+                              :fill-pointer t :adjustable t))
+        (huffman (qpack-encoder-huffman encoder)))
+    ;; Required Insert Count = 0, Delta Base = 0.
+    (vector-push-extend 0 result)
+    (vector-push-extend 0 result)
+    (dolist (header headers)
+      (let* ((name (car header))
+             (value (cdr header))
+             (never (qpack-sensitive-header-p name))
+             (exact (qpack-static-index name value))
+             (name-index (qpack-static-name-index name)))
+        (cond
+          ;; Indexed field line: 1 T Index (6+), T=1 for static.
+          ((and exact (not never))
+           (loop for b across (%qpack-encode-int exact 6 #xC0)
+                 do (vector-push-extend b result)))
+          ;; Literal with static name reference: 01 N T Index (4+).
+          (name-index
+           (loop for b across (%qpack-encode-int name-index 4
+                                                  (if never #x70 #x50))
+                 do (vector-push-extend b result))
+           (loop for b across (%qpack-encode-string value huffman)
+                 do (vector-push-extend b result)))
+          ;; Literal with literal name: 001 N H Name Length (3+).
+          (t
+           (let* ((raw-name (%qpack-string-octets name))
+                  (name-bytes (if huffman
+                                  (%qpack-huffman-encode raw-name)
+                                  raw-name))
+                  (prefix (%qpack-encode-int
+                           (length name-bytes) 3
+                           (logior #x20
+                                   (if never #x10 0)
+                                   (if huffman #x08 0)))))
+             (loop for b across prefix do (vector-push-extend b result))
+             (loop for b across name-bytes do (vector-push-extend b result))
+             (loop for b across (%qpack-encode-string value huffman)
+                   do (vector-push-extend b result)))))))
+    (coerce result '(simple-array (unsigned-byte 8) (*)))))
+
+(defun %qpack-unsupported (what)
+  (error "QPACK dynamic table is not implemented: ~A" what))
+
 (defun qpack-decode (decoder octets &key (start 0) (end nil))
-  "Decode a QPACK field section into a list of (name . value) pairs."
+  "Decode a static-table QPACK field section into (NAME . VALUE) pairs.
+Dynamic-table references signal an error instead of returning wrong fields."
   (declare (ignore decoder))
   (let* ((end (or end (length octets)))
          (pos start)
-         (result nil))
-    ;; Skip the two-byte prefix (RIC + Delta Base).  They are always zero here.
-    (when (> (+ pos 2) end)
-      (return-from qpack-decode nil))
-    (incf pos 2)
+         (result nil)
+         (required 0)
+         (base 0))
+    (multiple-value-bind (value next) (%qpack-decode-int octets pos end 8)
+      (when (null value)
+        (return-from qpack-decode nil))
+      (setf required value
+            pos next))
+    (multiple-value-bind (value next) (%qpack-decode-int octets pos end 7)
+      (when (null value)
+        (return-from qpack-decode nil))
+      (setf base value
+            pos next))
+    (when (/= required 0)
+      (%qpack-unsupported "Required Insert Count is nonzero"))
+    (when (/= base 0)
+      (%qpack-unsupported "Delta Base is nonzero"))
     (loop while (< pos end) do
       (let ((first (aref octets pos)))
         (cond
-          ;; Indexed field line.
+          ;; Indexed Field Line: 1 T Index (6+).
           ((logbitp 7 first)
-           (multiple-value-bind (idx next) (%qpack-decode-int octets pos end 7)
-             (when (or (null idx) (>= idx (length *qpack-static-table*)))
-               (return))
-             (let ((entry (aref *qpack-static-table* idx)))
-               (push (cons (elt entry 0) (elt entry 1)) result))
-             (setf pos next)))
-          ;; Literal with static name reference.
-          ((= (logand first #xF0) #x50)
-           (multiple-value-bind (name-idx next) (%qpack-decode-int octets pos end 4)
-             (when (or (null name-idx)
-                       (>= name-idx (length *qpack-static-table*)))
-               (return))
-             (multiple-value-bind (value next2) (%qpack-decode-string octets next end)
-               (when (null value) (return))
-               (push (cons (elt (aref *qpack-static-table* name-idx) 0) value)
-                     result)
-               (setf pos next2))))
-          ;; Literal with literal name.
-          ((= (logand first #xE0) #x20)
-           (multiple-value-bind (name-len next) (%qpack-decode-int octets pos end 3)
-             (when (null name-len) (return))
-             (let ((name-end (+ next name-len)))
-               (when (> name-end end) (return))
-               (let ((name (map 'string #'code-char (subseq octets next name-end))))
-                 (multiple-value-bind (value next2) (%qpack-decode-string octets name-end end)
+           (let ((static (logbitp 6 first)))
+             (multiple-value-bind (index next) (%qpack-decode-int octets pos end 6)
+               (when (null index) (return))
+               (unless static (%qpack-unsupported "dynamic indexed field"))
+               (let ((entry (qpack-static-table-entry index)))
+                 (unless entry (%qpack-unsupported "static index out of range"))
+                 (push entry result))
+               (setf pos next))))
+          ;; Literal Field Line With Name Reference: 01 N T Index (4+).
+          ((= (logand first #xC0) #x40)
+           (let ((static (logbitp 4 first)))
+             (multiple-value-bind (index next) (%qpack-decode-int octets pos end 4)
+               (when (null index) (return))
+               (unless static (%qpack-unsupported "dynamic name reference"))
+               (let ((entry (qpack-static-table-entry index)))
+                 (unless entry (%qpack-unsupported "static name index out of range"))
+                 (multiple-value-bind (value next2) (%qpack-decode-string octets next end)
                    (when (null value) (return))
-                   (push (cons name value) result)
+                   (push (cons (car entry) value) result)
                    (setf pos next2))))))
-          (t (return)))))
+          ;; Literal Field Line With Literal Name: 001 N H Name Length (3+).
+          ((= (logand first #xE0) #x20)
+           (let ((huffman (logbitp 3 first)))
+             (multiple-value-bind (name-length next) (%qpack-decode-int octets pos end 3)
+               (when (null name-length) (return))
+               (let ((name-end (+ next name-length)))
+                 (when (> name-end end) (return))
+                 (let* ((raw-name (subseq octets next name-end))
+                        (name-bytes (if huffman
+                                        (%qpack-huffman-decode raw-name)
+                                        raw-name))
+                        (name (map 'string #'code-char name-bytes)))
+                   (multiple-value-bind (value next2) (%qpack-decode-string octets name-end end)
+                     (when (null value) (return))
+                     (push (cons name value) result)
+                     (setf pos next2)))))))
+          ;; Post-base forms are dynamic-table references.
+          ((or (= (logand first #xF0) #x10)
+               (= (logand first #xF0) #x00))
+           (%qpack-unsupported "post-base field"))
+          (t
+           (%qpack-unsupported (format nil "field line 0x~2,'0X" first))))))
     (nreverse result)))

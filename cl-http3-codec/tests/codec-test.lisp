@@ -122,6 +122,67 @@
     (is (string= "/" (cdr (assoc ":path" decoded :test #'string=))))
     (is (string= "bar" (cdr (assoc "x-foo" decoded :test #'string=))))))
 
+(test qpack-indexed-static-wire
+  "Indexed Field Line: 1 T Index(6+), with T=1 and static index 17."
+  (let ((block (qpack-encode (make-qpack-encoder)
+                             '((":method" . "GET")))))
+    (is (octets= (octets '(0 0 #xd1)) block))))
+
+(test qpack-literal-static-name-wire
+  "Literal With Name Reference: 01 N T Index(4+), then the value string."
+  (let ((block (qpack-encode (make-qpack-encoder)
+                             '((":path" . "/foo")))))
+    (is (octets= (octets '(0 0 #x51 4 #x2f #x66 #x6f #x6f)) block))))
+
 (test qpack-static-table
-  (is (not (null (qpack-static-table-entry 0))))
-  (is (string= ":method" (car (qpack-static-table-entry 3)))))
+  "RFC 9204 Appendix A is 0-based and starts with :authority."
+  (is (equal '(":authority" . "") (qpack-static-table-entry 0)))
+  (is (equal '(":path" . "/") (qpack-static-table-entry 1)))
+  (is (equal '(":method" . "GET") (qpack-static-table-entry 17)))
+  (is (null (qpack-static-table-entry 99))))
+
+(test qpack-rfc9204-b1
+  "RFC 9204 Appendix B.1: static :path and a literal value."
+  (let* ((dec (make-qpack-decoder))
+         (block (coerce '(#x00 #x00 #x51 #x0b
+                          #x2f #x69 #x6e #x64 #x65 #x78
+                          #x2e #x68 #x74 #x6d #x6c)
+                        '(simple-array (unsigned-byte 8) (*)))))
+    (is (equal '((":path" . "/index.html"))
+               (qpack-decode dec block)))))
+
+(defun qpack-test-huffman (string)
+  (cl-http3-codec::%qpack-huffman-encode
+   (cl-http3-codec::%qpack-string-octets string)))
+
+(test qpack-huffman-roundtrip
+  (let* ((encoded (qpack-test-huffman "www.example.com"))
+         (decoded (cl-http3-codec::%qpack-huffman-decode encoded)))
+    (is (equalp (cl-http3-codec::%qpack-string-octets "www.example.com")
+                decoded))))
+
+(test qpack-huffman-rfc7541-vector
+  "RFC 7541 Appendix C.4.1: the Huffman form of www.example.com."
+  (let* ((bytes (coerce '(#xf1 #xe3 #xc2 #xe5 #xf2 #x3a #x6b
+                          #xa0 #xab #x90 #xf4 #xff)
+                        '(simple-array (unsigned-byte 8) (*))))
+         (decoded (cl-http3-codec::%qpack-huffman-decode bytes)))
+    (is (string= "www.example.com"
+                 (map 'string #'code-char decoded)))))
+
+(test qpack-encode-decode-huffman
+  (let* ((enc (make-qpack-encoder :huffman t))
+         (dec (make-qpack-decoder))
+         (headers '((":path" . "/some/long/path")
+                    ("x-custom" . "a value that compresses")))
+         (decoded (qpack-decode dec (qpack-encode enc headers))))
+    (is (equal headers decoded))))
+
+(test qpack-sensitive-header-uses-never-indexed
+  (let* ((enc (make-qpack-encoder))
+         (dec (make-qpack-decoder))
+         (block (qpack-encode enc '(("authorization" . "secret")))))
+    ;; 01 N T with N=1 and T=1: the high nibble is 0x70.
+    (is (= #x70 (logand (aref block 2) #xF0)))
+    (is (equal '(("authorization" . "secret"))
+               (qpack-decode dec block)))))

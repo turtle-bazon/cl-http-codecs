@@ -220,10 +220,11 @@
 (defstruct (hpack-decoder (:constructor %make-hpack-decoder))
   (dynamic-table (make-hpack-dynamic-table) :type hpack-dynamic-table))
 
-(defun make-hpack-encoder (&key (max-dynamic-table-size 4096))
+(defun make-hpack-encoder (&key (max-dynamic-table-size 4096) (huffman nil))
   (let ((encoder
           (%make-hpack-encoder
-           :dynamic-table (make-hpack-dynamic-table :max-size max-dynamic-table-size))))
+           :dynamic-table (make-hpack-dynamic-table :max-size max-dynamic-table-size)
+           :huffman huffman)))
     (setf (hpack-encoder-pending-min-size encoder)
           (min 4096 max-dynamic-table-size))
     encoder))
@@ -323,40 +324,62 @@ and 63 for a 6-bit one - both reachable in a full 4 KiB dynamic table."
     (setf (hpack-encoder-signaled-max-size encoder) current
           (hpack-encoder-pending-min-size encoder) current)))
 
+(defparameter *hpack-sensitive-headers*
+  '("authorization" "proxy-authorization" "cookie" "set-cookie")
+  "Field names encoded as never-indexed, so they never enter the dynamic table.")
+
+(defun hpack-sensitive-header-p (name)
+  (member name *hpack-sensitive-headers* :test #'string-equal))
+
 (defun hpack-encode-headers (encoder headers)
   "Encode a list of (name . value) pairs into an octet vector (header block)."
   (let* ((dt (hpack-encoder-dynamic-table encoder))
+         (huffman (hpack-encoder-huffman encoder))
          (result (make-array 0 :element-type '(unsigned-byte 8) :fill-pointer t :adjustable t)))
-    (hpack-emit-size-updates encoder result)
-    (dolist (header headers)
-      (let ((name (car header)) (value (cdr header)))
-        (multiple-value-bind (idx is-static exact)
-            (find-in-tables name value dt)
-          ;; IS-STATIC says which table held the match; the index IDX is
-          ;; already in the wire space FIND-IN-TABLES chose, so the encoder
-          ;; needs nothing else from it.
-          (declare (ignore is-static))
-          (cond
-            ;; Indexed header field (exact match in table)
-            (exact
-             (hpack-push-integer result 7 #x80 idx))
-            ;; Literal with incremental indexing (name in table, new value)
-            ((find-name-in-tables name dt)
-             (let ((name-idx (find-name-in-tables name dt)))
-               (hpack-push-integer result 6 #x40 name-idx)
-               ;; Encode value as string (identity)
-               (let ((val-bytes (hpack-encode-string value)))
-                 (loop for b across val-bytes do (vector-push-extend b result)))
-               ;; Add to dynamic table
-               (dynamic-table-add dt name value)))
-            ;; Literal with incremental indexing (new name)
-            (t
-             (vector-push-extend #x40 result)  ; 01000000, prefix 6, index 0
-             (let ((name-bytes (hpack-encode-string name)))
-               (loop for b across name-bytes do (vector-push-extend b result)))
-             (let ((val-bytes (hpack-encode-string value)))
-               (loop for b across val-bytes do (vector-push-extend b result)))
-             (dynamic-table-add dt name value))))))
+    (labels ((emit (octets)
+               (loop for b across octets do (vector-push-extend b result)))
+             (emit-string (string)
+               (emit (if huffman
+                         (hpack-encode-string-huffman string)
+                         (hpack-encode-string string)))))
+      (hpack-emit-size-updates encoder result)
+      (dolist (header headers)
+        (let* ((name (car header))
+               (value (cdr header))
+               (sensitive (hpack-sensitive-header-p name)))
+          (multiple-value-bind (idx is-static exact)
+              (find-in-tables name value dt)
+            ;; IS-STATIC says which table held the match; the index IDX is
+            ;; already in the wire space FIND-IN-TABLES chose, so the encoder
+            ;; needs nothing else from it.
+            (declare (ignore is-static))
+            (cond
+              ;; Never index sensitive fields, even on an exact match.
+              (sensitive
+               (let ((name-idx (find-name-in-tables name dt)))
+                 (if name-idx
+                     (progn
+                       (hpack-push-integer result 4 #x10 name-idx)
+                       (emit-string value))
+                     (progn
+                       (vector-push-extend #x10 result) ; prefix 4, index 0
+                       (emit-string name)
+                       (emit-string value)))))
+              ;; Indexed header field (exact match in table)
+              (exact
+               (hpack-push-integer result 7 #x80 idx))
+              ;; Literal with incremental indexing (name in table, new value)
+              ((find-name-in-tables name dt)
+               (let ((name-idx (find-name-in-tables name dt)))
+                 (hpack-push-integer result 6 #x40 name-idx)
+                 (emit-string value)
+                 (dynamic-table-add dt name value)))
+              ;; Literal with incremental indexing (new name)
+              (t
+               (vector-push-extend #x40 result) ; 01000000, prefix 6, index 0
+               (emit-string name)
+               (emit-string value)
+               (dynamic-table-add dt name value)))))))
     (coerce result '(simple-array (unsigned-byte 8) (*)))))
 
 (defun hpack-encode (encoder headers)
@@ -801,3 +824,43 @@ a 97-character user-agent cost 129.6us.")
                  (vector-push-extend sym out))
                (setf node 1))
               (t (setf node child)))))))))
+
+
+(defun hpack-huffman-encode (string)
+  "Encode STRING with the RFC 7541 Appendix B code, padded with ones."
+  (let ((out (make-array 0 :element-type '(unsigned-byte 8)
+                           :adjustable t :fill-pointer 0))
+        (bits 0)
+        (nbits 0))
+    (declare (type fixnum bits nbits))
+    (loop for ch across string
+          for sym = (char-code ch)
+          do (let* ((entry (aref *hpack-huffman-table* sym))
+                    (code (car entry))
+                    (length (cdr entry)))
+               (setf bits (logior (ash bits length) code)
+                     nbits (+ nbits length))
+               (loop while (>= nbits 8)
+                     do (decf nbits 8)
+                        (vector-push-extend (ldb (byte 8 nbits) bits) out)
+                        (setf bits (ldb (byte nbits 0) bits)))))
+    (when (plusp nbits)
+      (vector-push-extend
+       (ldb (byte 8 0)
+            (logior (ash bits (- 8 nbits))
+                    (1- (ash 1 (- 8 nbits)))))
+       out))
+    (coerce out '(simple-array (unsigned-byte 8) (*)))))
+
+(defun hpack-encode-string-huffman (str &optional (stream nil))
+  "Encode STR as a Huffman-coded HPACK string, or write it to STREAM."
+  (let* ((bytes (hpack-huffman-encode str))
+         (length-bytes (hpack-encode-integer (length bytes) 7))
+         (result (make-array (+ (length length-bytes) (length bytes))
+                             :element-type '(unsigned-byte 8))))
+    (replace result length-bytes)
+    (setf (aref result 0) (logior #x80 (aref length-bytes 0)))
+    (replace result bytes :start1 (length length-bytes))
+    (if stream
+        (progn (write-sequence result stream) result)
+        result)))

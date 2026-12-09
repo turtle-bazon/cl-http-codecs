@@ -130,6 +130,48 @@
          (val (hpack-decode-string enc)))
     (is (string= "hello" val))))
 
+(test hpack-huffman-roundtrip
+  (let* ((encoded (hpack-huffman-encode "www.example.com"))
+         (decoded (hpack-huffman-decode encoded)))
+    (is (string= "www.example.com" (map 'string #'code-char decoded)))))
+
+(test hpack-huffman-rfc7541-vector
+  "RFC 7541 Appendix C.4.1: www.example.com in Huffman form."
+  (is (octets= (octets '(#xf1 #xe3 #xc2 #xe5 #xf2 #x3a #x6b
+                         #xa0 #xab #x90 #xf4 #xff))
+               (hpack-huffman-encode "www.example.com"))))
+
+(test hpack-decode-rfc7541-c41
+  "RFC 7541 Appendix C.4.1 request header block."
+  (let ((decoded (hpack-decode (make-hpack-decoder)
+                               (octets '(#x82 #x86 #x84 #x41 #x8c
+                                         #xf1 #xe3 #xc2 #xe5 #xf2 #x3a #x6b
+                                         #xa0 #xab #x90 #xf4 #xff)))))
+    (is (equal '((":method" . "GET")
+                 (":scheme" . "http")
+                 (":path" . "/")
+                 (":authority" . "www.example.com"))
+               decoded))))
+
+(test hpack-encode-decode-huffman
+  (let* ((enc (make-hpack-encoder :huffman t))
+         (dec (make-hpack-decoder))
+         (headers '(("x-custom" . "value with spaces")
+                    (":path" . "/some/long/path")))
+         (decoded (hpack-decode dec (hpack-encode enc headers))))
+    (is (equal headers decoded))))
+
+(test hpack-sensitive-header-never-indexed
+  (let* ((enc (make-hpack-encoder))
+         (dec (make-hpack-decoder))
+         (block (hpack-encode enc '(("authorization" . "secret"))))
+         (decoded (hpack-decode dec block)))
+    ;; Literal never indexed: the high nibble of the first field is 0x10.
+    (is (= #x10 (logand (aref block 0) #xF0)))
+    (is (equal '(("authorization" . "secret")) decoded))
+    (is (zerop (length (cl-http2-codec::hpack-dynamic-table-entries
+                        (hpack-encoder-dynamic-table enc)))))))
+
 (test hpack-static-table
   "The table is RFC 7541 Appendix A, 1-indexed.  These expectations used to be
 shifted by one (entry 2 for :authority, entry 9 for :status 200), which is not

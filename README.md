@@ -10,7 +10,7 @@ The four systems are independent and keep their own ASDF and package names:
 | ------------------- | ------------------------------------------------- |
 | `cl-http1-codec`    | HTTP/1.1 requests, responses and streaming parser |
 | `cl-http2-codec`    | HTTP/2 frames, HPACK and stream state             |
-| `cl-http3-codec`    | HTTP/3 frames, QPACK and QUIC varints             |
+| `cl-http3-codec`    | HTTP/3 frames, static-table QPACK and varints     |
 | `cl-websocket-codec`| RFC 6455 handshake, frames, close codes and UTF-8|
 
 ## HTTP/1.1
@@ -102,7 +102,7 @@ and keeps stream state; the connection, TLS and ALPN setup are yours.
 Header blocks use HPACK:
 
 ```lisp
-(let* ((encoder (cl-http2-codec:make-hpack-encoder))
+(let* ((encoder (cl-http2-codec:make-hpack-encoder :huffman t))
        (block   (cl-http2-codec:hpack-encode
                  encoder '((":method" . "GET")
                            (":path" . "/")
@@ -117,7 +117,7 @@ See `examples/http2-frames.lisp`.  A socket example would need TLS with ALPN
 ## HTTP/3
 
 HTTP/3 runs over QUIC.  The codec provides QUIC variable-length integers,
-HTTP/3 frames and QPACK field sections.
+HTTP/3 frames and static-table QPACK field sections.
 
 ```lisp
 (let* ((payload (map '(simple-array (unsigned-byte 8) (*))
@@ -134,13 +134,16 @@ HTTP/3 frames and QPACK field sections.
 QPACK:
 
 ```lisp
-(let* ((encoder (cl-http3-codec:make-qpack-encoder))
+(let* ((encoder (cl-http3-codec:make-qpack-encoder :huffman t))
        (block   (cl-http3-codec:qpack-encode
                  encoder '((":method" . "GET")
                            (":path" . "/")))))
   (cl-http3-codec:qpack-decode
    (cl-http3-codec:make-qpack-decoder) block))
 ```
+
+The QPACK codec currently uses the static table. Dynamic-table references are
+rejected rather than decoded incorrectly.
 
 See `examples/http3-frames.lisp`.  A QUIC socket example belongs with a QUIC
 transport, not with this codec.
