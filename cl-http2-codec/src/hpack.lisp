@@ -68,11 +68,34 @@
     ("via" "")
     ("www-authenticate" "")))
 
+(defparameter *hpack-static-entries*
+  (map 'vector (lambda (entry)
+                 (cons (elt entry 0) (elt entry 1)))
+       *hpack-static-table*)
+  "RFC 7541 Appendix A entries, already consed, indexed by position.")
+
+(defparameter *hpack-static-exact*
+  (let ((table (make-hash-table :test #'equal)))
+    (loop for i from 0 below 61
+          for entry = (aref *hpack-static-table* i)
+          do (setf (gethash (cons (elt entry 0) (elt entry 1)) table)
+                   (1+ i)))
+    table)
+  "Exact (NAME . VALUE) -> HPACK static index.")
+
+(defparameter *hpack-static-names*
+  (let ((table (make-hash-table :test #'equal)))
+    (loop for i from 0 below 61
+          for entry = (aref *hpack-static-table* i)
+          do (unless (gethash (elt entry 0) table)
+               (setf (gethash (elt entry 0) table) (1+ i))))
+    table)
+  "NAME -> first HPACK static index with that name.")
+
 (defun static-table-entry (index)
   "INDEX is 1-based. Returns (name . value) or NIL."
   (when (and (>= index 1) (<= index 61))
-    (let ((entry (aref *hpack-static-table* (1- index))))
-      (cons (elt entry 0) (elt entry 1)))))
+    (aref *hpack-static-entries* (1- index))))
 
 ;;; ---- Integer encoding (RFC 7541 5.1) ----
 
@@ -249,43 +272,40 @@ COMPRESSION_ERROR, GOAWAY code 9."
 
 (defun find-in-tables (name value dynamic-table)
   "Find (name value) in static + dynamic tables.
-Returns (values index is-static is-exact)."
-  ;; Static table: exact match first
-  (dotimes (i 61)
-    (let ((entry (static-table-entry (1+ i))))
-      (when (and entry (string= (car entry) name) (string= (cdr entry) value))
-        (return-from find-in-tables (values (1+ i) t t)))))
-  ;; Static table: name-only match
-  (dotimes (i 61)
-    (let ((entry (static-table-entry (1+ i))))
-      (when (and entry (string= (car entry) name))
-        (return-from find-in-tables (values (1+ i) t nil)))))
-  ;; Dynamic table
-  (let ((entries (hpack-dynamic-table-entries dynamic-table)))
+Returns (values index is-static is-exact).  An exact dynamic match beats a
+static name-only match: the indexed field is smaller."
+  (let ((static (gethash (cons name value) *hpack-static-exact*)))
+    (when static
+      (return-from find-in-tables (values static t t))))
+  (let ((entries (hpack-dynamic-table-entries dynamic-table))
+        (dynamic-exact nil)
+        (dynamic-name nil))
     (dotimes (i (length entries))
       (let ((entry (nth i entries)))
         (when (string= (car entry) name)
-          (let ((dyn-idx (+ 61 (1+ i))))
-            (if (string= (cdr entry) value)
-                (return-from find-in-tables (values dyn-idx nil t))
-                (return-from find-in-tables (values dyn-idx nil nil))))))))
+          (let ((idx (+ 61 (1+ i))))
+            (unless dynamic-name (setf dynamic-name idx))
+            (when (string= (cdr entry) value)
+              (setf dynamic-exact idx)
+              (return))))))
+    (when dynamic-exact
+      (return-from find-in-tables (values dynamic-exact nil t)))
+    (let ((static-name (gethash name *hpack-static-names*)))
+      (when static-name
+        (return-from find-in-tables (values static-name t nil))))
+    (when dynamic-name
+      (return-from find-in-tables (values dynamic-name nil nil))))
   (values nil nil nil))
 
 (defun find-name-in-tables (name dynamic-table)
   "Find name in static + dynamic tables (name only, value may differ).
 Returns index or NIL."
-  ;; Static
-  (dotimes (i 61)
-    (let ((entry (static-table-entry (1+ i))))
-      (when (and entry (string= (car entry) name))
-        (return-from find-name-in-tables (1+ i)))))
-  ;; Dynamic
-  (let ((entries (hpack-dynamic-table-entries dynamic-table)))
-    (dotimes (i (length entries))
-      (let ((entry (nth i entries)))
-        (when (string= (car entry) name)
-          (return-from find-name-in-tables (+ 61 (1+ i)))))))
-  nil)
+  (or (gethash name *hpack-static-names*)
+      (let ((entries (hpack-dynamic-table-entries dynamic-table)))
+        (dotimes (i (length entries))
+          (let ((entry (nth i entries)))
+            (when (string= (car entry) name)
+              (return (+ 61 (1+ i)))))))))
 
 ;;; ---- Encoding a header list ----
 

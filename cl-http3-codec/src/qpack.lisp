@@ -103,6 +103,29 @@
     ("x-frame-options" "sameorigin")))
 
 
+(defparameter *qpack-static-entries*
+  (map 'vector (lambda (entry)
+                 (cons (elt entry 0) (elt entry 1)))
+       *qpack-static-table*)
+  "RFC 9204 Appendix A entries, already consed, indexed by position.")
+
+(defparameter *qpack-static-exact*
+  (let ((table (make-hash-table :test #'equal)))
+    (loop for i from 0 below (length *qpack-static-table*)
+          for entry = (aref *qpack-static-table* i)
+          do (setf (gethash (cons (elt entry 0) (elt entry 1)) table) i))
+    table)
+  "Exact (NAME . VALUE) -> QPACK static index.")
+
+(defparameter *qpack-static-names*
+  (let ((table (make-hash-table :test #'equal)))
+    (loop for i from 0 below (length *qpack-static-table*)
+          for entry = (aref *qpack-static-table* i)
+          do (unless (gethash (elt entry 0) table)
+               (setf (gethash (elt entry 0) table) i)))
+    table)
+  "NAME -> first QPACK static index with that name.")
+
 ;;; ---- QPACK field sections (RFC 9204) -------------------------------------
 ;;; Static table only.  Dynamic-table references are rejected rather than
 ;;; silently decoded as the wrong field.
@@ -113,8 +136,7 @@
 (defun qpack-static-table-entry (index)
   "INDEX is 0-based, as in RFC 9204 Appendix A."
   (when (and (>= index 0) (< index (length *qpack-static-table*)))
-    (let ((entry (aref *qpack-static-table* index)))
-      (cons (elt entry 0) (elt entry 1)))))
+    (aref *qpack-static-entries* index)))
 
 (defstruct (qpack-table (:constructor %make-qpack-table))
   (entries nil)                        ; (NAME . VALUE), oldest first
@@ -275,17 +297,11 @@ Returns (values string next-pos) or NIL when the input is cut off."
 
 (defun qpack-static-index (name value)
   "Return the 0-based static index of an exact (NAME VALUE) match, or NIL."
-  (dotimes (i (length *qpack-static-table*) nil)
-    (let ((entry (aref *qpack-static-table* i)))
-      (when (and (string= (elt entry 0) name) (string= (elt entry 1) value))
-        (return i)))))
+  (gethash (cons name value) *qpack-static-exact*))
 
 (defun qpack-static-name-index (name)
   "Return the 0-based static index of NAME, or NIL."
-  (dotimes (i (length *qpack-static-table*) nil)
-    (let ((entry (aref *qpack-static-table* i)))
-      (when (string= (elt entry 0) name)
-        (return i)))))
+  (gethash name *qpack-static-names*))
 
 (defparameter *qpack-sensitive-headers*
   '("authorization" "proxy-authorization" "cookie" "set-cookie")
