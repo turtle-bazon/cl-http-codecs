@@ -1,0 +1,9 @@
+syntax: glob
+*.fasl
+*.lisp.tmp
+*.orig
+*.swp
+*~
+_build/
+system-index.txt
+benchmarks/results.tsv
