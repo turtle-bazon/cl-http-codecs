@@ -13,31 +13,6 @@ The four systems are independent and keep their own ASDF and package names:
 | `cl-http3-codec`    | HTTP/3 frames, QPACK and QUIC varints             |
 | `cl-websocket-codec`| RFC 6455 handshake, frames, close codes and UTF-8|
 
-`cl-http1-codec` is the HTTP/1 server parser used by
-[pesekey](https://developer.bazon.ru/uptown/pesekey).
-
-## Installing
-
-The systems are ordinary ASDF systems.  Put this checkout where ASDF can find
-it, for example:
-
-```sh
-ln -sfn "$PWD" ~/quicklisp/local-projects/cl-http-codecs
-```
-
-Then load one of them:
-
-```lisp
-(ql:quickload :cl-http1-codec)
-(ql:quickload :cl-websocket-codec)
-```
-
-The HTTP/1, HTTP/2 and HTTP/3 systems have no external dependencies.
-`cl-websocket-codec` depends on `ironclad-unsafe` and `cl-base64`.
-
-The examples use `usocket` 0.9.0 or newer and its stream-socket
-`socket-send`/`socket-receive` functions for binary data.
-
 ## HTTP/1.1
 
 The whole-message API parses a complete request or response:
