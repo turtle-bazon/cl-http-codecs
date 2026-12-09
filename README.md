@@ -35,6 +35,9 @@ Then load one of them:
 The HTTP/1, HTTP/2 and HTTP/3 systems have no external dependencies.
 `cl-websocket-codec` depends on `ironclad-unsafe` and `cl-base64`.
 
+The examples use `usocket` 0.9.0 or newer and its stream-socket
+`socket-send`/`socket-receive` functions for binary data.
+
 ## HTTP/1.1
 
 The whole-message API parses a complete request or response:
@@ -73,18 +76,22 @@ connection; feed it whatever the socket returned:
            (format t "~A: ~A~%" name value))
          :on-body
          (lambda (buffer start end)
-           ;; BUFFER is reused after this callback returns.
-           (write-sequence buffer stream :start start :end end))
+           ;; BUFFER is reused after this callback returns; copy or send it now.
+           (declare (ignore buffer start end)))
          :on-message-end
          (lambda (trailers)
            (declare (ignore trailers))
-           (write-response stream))
+           (send-response socket))
          :on-error
          (lambda (condition)
            (format *error-output* "parse error: ~A~%" condition)))))
-  (loop for n = (read-sequence buffer stream)
-        while (plusp n)
-        do (cl-http1-codec:http1-parser-feed parser buffer :end n)))
+  (loop
+    (multiple-value-bind (data count)
+        (usocket:socket-receive socket buffer (length buffer)
+                                :element-type '(unsigned-byte 8))
+      (when (zerop count)
+        (return))
+      (cl-http1-codec:http1-parser-feed parser data :end count))))
 ```
 
 `http1-parser-reset` starts a new message on a keep-alive connection.
