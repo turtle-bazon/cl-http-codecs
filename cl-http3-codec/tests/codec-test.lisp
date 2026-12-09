@@ -181,6 +181,16 @@
       (is (zerop (cl-http3-codec::qpack-table-inserted
                   (cl-http3-codec::qpack-decoder-table dec)))))))
 
+(test qpack-encoder-stream-split
+  "Encoder-stream instructions may arrive one octet at a time."
+  (let ((dec (make-qpack-decoder :max-table-capacity 220 :blocked-streams 1))
+        (stream (hex-octets "3fbd01c00f7777772e6578616d706c652e636f6dc10c2f73616d706c652f70617468")))
+    (loop for i below (length stream)
+          do (qpack-decoder-receive dec (octets (list (aref stream i)))))
+    (is (equal '((":authority" . "www.example.com")
+                 (":path" . "/sample/path"))
+               (qpack-decode dec (hex-octets "03811011") :stream-id 4)))))
+
 (test qpack-blocked-until-insert-arrives
   (let ((dec (make-qpack-decoder :max-table-capacity 220 :blocked-streams 1)))
     ;; Required Insert Count 1, Base 1, dynamic index 0.
