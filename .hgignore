@@ -7,3 +7,7 @@ syntax: glob
 _build/
 system-index.txt
 benchmarks/results.tsv
+*.cert
+*.o
+*.port
+*.acl2x
