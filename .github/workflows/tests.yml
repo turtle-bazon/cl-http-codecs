@@ -33,5 +33,11 @@ jobs:
               --eval '(quicklisp-quickstart:install)'
           fi
 
+      - name: Install bazon-public dist
+        run: |
+          sbcl --non-interactive \
+            --load "$HOME/quicklisp/setup.lisp" \
+            --eval '(unless (ql-dist:find-dist "bazon-public") (ql-dist:install-dist "http://packages.bazon.ru/ql/bazon-public.txt" :prompt nil))'
+
       - name: Run codec tests
         run: make test
