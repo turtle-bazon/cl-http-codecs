@@ -20,16 +20,20 @@ BENCH_HTTP1_OUT ?= benchmarks/results.tsv
 test: test-http1 test-http2 test-http3 test-websocket
 
 test-http1:
-	$(RUN) --eval '(asdf:test-system :cl-http1-codec-tests)' --quit
+	$(RUN) --eval '(ql:quickload :cl-http1-codec-tests)' \
+	  --eval '(asdf:test-system :cl-http1-codec-tests)' --quit
 
 test-http2:
-	$(RUN) --eval '(asdf:test-system :cl-http2-codec-tests)' --quit
+	$(RUN) --eval '(ql:quickload :cl-http2-codec-tests)' \
+	  --eval '(asdf:test-system :cl-http2-codec-tests)' --quit
 
 test-http3:
-	$(RUN) --eval '(asdf:test-system :cl-http3-codec-tests)' --quit
+	$(RUN) --eval '(ql:quickload :cl-http3-codec-tests)' \
+	  --eval '(asdf:test-system :cl-http3-codec-tests)' --quit
 
 test-websocket:
-	$(RUN) --eval '(asdf:test-system :cl-websocket-codec-tests)' --quit
+	$(RUN) --eval '(ql:quickload :cl-websocket-codec-tests)' \
+	  --eval '(asdf:test-system :cl-websocket-codec-tests)' --quit
 
 bench-http1:
 	CL_HTTP1_BENCH_OUT=$(BENCH_HTTP1_OUT) \
