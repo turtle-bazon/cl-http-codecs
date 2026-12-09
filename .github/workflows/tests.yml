@@ -9,14 +9,21 @@ permissions:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install SBCL
+      - name: Install SBCL 2.6.7
         run: |
           sudo apt-get update
-          sudo apt-get install -y sbcl curl
+          sudo apt-get install -y curl bzip2
+          curl -fsSL -o /tmp/sbcl.tar.bz2 \
+            https://downloads.sourceforge.net/project/sbcl/sbcl/2.6.7/sbcl-2.6.7-x86-64-linux-binary.tar.bz2
+          tar xjf /tmp/sbcl.tar.bz2 -C /tmp
+          cd /tmp/sbcl-2.6.7-x86-64-linux
+          sudo sh install.sh
+          echo "/usr/local/bin" >> "$GITHUB_PATH"
+          /usr/local/bin/sbcl --version
 
       - name: Cache Quicklisp
         uses: actions/cache@v4
