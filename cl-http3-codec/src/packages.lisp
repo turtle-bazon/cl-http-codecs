@@ -31,8 +31,13 @@
    ;; QPACK
    #:qpack-encoder
    #:make-qpack-encoder
+   #:qpack-encoder-receive
+   #:qpack-encoder-take-instructions
    #:qpack-decoder
    #:make-qpack-decoder
    #:qpack-encode
    #:qpack-decode
+   #:qpack-decoder-receive
+   #:qpack-decoder-take-instructions
+   #:qpack-decoder-cancel-stream
    #:qpack-static-table-entry))

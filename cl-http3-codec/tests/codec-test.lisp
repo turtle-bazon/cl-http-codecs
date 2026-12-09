@@ -10,6 +10,14 @@
 
 (defun octets (lst) (coerce lst '(simple-array (unsigned-byte 8) (*))))
 (defun octets= (a b) (and (= (length a) (length b)) (every #'= a b)))
+(defun hex-octets (string)
+  (let ((out (make-array 0 :element-type '(unsigned-byte 8)
+                           :adjustable t :fill-pointer 0)))
+    (loop for i from 0 below (length string) by 2
+          do (vector-push-extend
+              (parse-integer string :start i :end (+ i 2) :radix 16)
+              out))
+    (coerce out '(simple-array (unsigned-byte 8) (*)))))
 
 ;;; ---- Varint ----
 
@@ -121,6 +129,81 @@
     (is (string= "GET" (cdr (assoc ":method" decoded :test #'string=))))
     (is (string= "/" (cdr (assoc ":path" decoded :test #'string=))))
     (is (string= "bar" (cdr (assoc "x-foo" decoded :test #'string=))))))
+
+(test qpack-dynamic-rfc9204-b2-b3
+  "RFC 9204 Appendix B.2/B.3: encoder stream, dynamic references, ack."
+  (let ((dec (make-qpack-decoder :max-table-capacity 220 :blocked-streams 1)))
+    (qpack-decoder-receive
+     dec (hex-octets "3fbd01c00f7777772e6578616d706c652e636f6dc10c2f73616d706c652f70617468"))
+    (is (equal '((":authority" . "www.example.com")
+                 (":path" . "/sample/path"))
+               (qpack-decode dec (hex-octets "03811011") :stream-id 4)))
+    (is (equal '(#x84)
+               (coerce (qpack-decoder-take-instructions dec) 'list)))
+    (qpack-decoder-receive
+     dec (hex-octets "4a637573746f6d2d6b65790c637573746f6d2d76616c7565"))
+    (is (equal '(#x01)
+               (coerce (qpack-decoder-take-instructions dec) 'list)))
+    (is (equal '((":authority" . "www.example.com")
+                 (":path" . "/sample/path")
+                 ("custom-key" . "custom-value"))
+               (cl-http3-codec::qpack-table-entries
+                (cl-http3-codec::qpack-decoder-table dec))))))
+
+(test qpack-dynamic-encoder-roundtrip
+  "An acknowledged dynamic entry becomes an indexed reference."
+  (let ((enc (make-qpack-encoder :max-table-capacity 220))
+        (dec (make-qpack-decoder :max-table-capacity 220 :blocked-streams 1)))
+    (multiple-value-bind (first-section first-stream)
+        (qpack-encode enc '(("x-custom" . "value")) :stream-id 0)
+      (qpack-decoder-receive dec first-stream)
+      (is (equal '(("x-custom" . "value"))
+                 (qpack-decode dec first-section :stream-id 0)))
+      (is (plusp (length first-stream)))
+      (qpack-encoder-receive
+       enc (qpack-decoder-take-instructions dec)))
+    (multiple-value-bind (second-section second-stream)
+        (qpack-encode enc '(("x-custom" . "value")) :stream-id 0)
+      (is (zerop (length second-stream)))
+      (is (octets= (octets '(2 0 #x80)) second-section))
+      (qpack-decoder-receive dec second-stream)
+      (is (equal '(("x-custom" . "value"))
+                 (qpack-decode dec second-section :stream-id 0))))))
+
+(test qpack-dynamic-encoder-skips-sensitive
+  (let ((enc (make-qpack-encoder :max-table-capacity 220))
+        (dec (make-qpack-decoder :max-table-capacity 220 :blocked-streams 1)))
+    (multiple-value-bind (section stream)
+        (qpack-encode enc '(("authorization" . "secret")) :stream-id 3)
+      (qpack-decoder-receive dec stream)
+      (is (equal '(("authorization" . "secret"))
+                 (qpack-decode dec section :stream-id 3)))
+      (is (zerop (cl-http3-codec::qpack-table-inserted
+                  (cl-http3-codec::qpack-decoder-table dec)))))))
+
+(test qpack-blocked-until-insert-arrives
+  (let ((dec (make-qpack-decoder :max-table-capacity 220 :blocked-streams 1)))
+    ;; Required Insert Count 1, Base 1, dynamic index 0.
+    (multiple-value-bind (fields status)
+        (qpack-decode dec (hex-octets "020080") :stream-id 7)
+      (is (null fields))
+      (is (eq :blocked status)))
+    (qpack-decoder-receive
+     dec (hex-octets "3fbd0141780179"))
+    (is (equal '(("x" . "y"))
+               (qpack-decode dec (hex-octets "020080") :stream-id 7)))
+    (is (equal '(#x87)
+               (coerce (qpack-decoder-take-instructions dec) 'list)))))
+
+(test qpack-stream-cancellation
+  (let ((dec (make-qpack-decoder :max-table-capacity 220 :blocked-streams 1)))
+    (multiple-value-bind (fields status)
+        (qpack-decode dec (hex-octets "020080") :stream-id 7)
+      (is (null fields))
+      (is (eq :blocked status)))
+    (qpack-decoder-cancel-stream dec 7)
+    (is (equal '(#x47)
+               (coerce (qpack-decoder-take-instructions dec) 'list)))))
 
 (test qpack-indexed-static-wire
   "Indexed Field Line: 1 T Index(6+), with T=1 and static index 17."

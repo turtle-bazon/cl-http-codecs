@@ -10,7 +10,7 @@ The four systems are independent and keep their own ASDF and package names:
 | ------------------- | ------------------------------------------------- |
 | `cl-http1-codec`    | HTTP/1.1 requests, responses and streaming parser |
 | `cl-http2-codec`    | HTTP/2 frames, HPACK and stream state             |
-| `cl-http3-codec`    | HTTP/3 frames, static-table QPACK and varints     |
+| `cl-http3-codec`    | HTTP/3 frames, QPACK and QUIC varints             |
 | `cl-websocket-codec`| RFC 6455 handshake, frames, close codes and UTF-8|
 
 ## HTTP/1.1
@@ -117,7 +117,7 @@ See `examples/http2-frames.lisp`.  A socket example would need TLS with ALPN
 ## HTTP/3
 
 HTTP/3 runs over QUIC.  The codec provides QUIC variable-length integers,
-HTTP/3 frames and static-table QPACK field sections.
+HTTP/3 frames and QPACK field sections.
 
 ```lisp
 (let* ((payload (map '(simple-array (unsigned-byte 8) (*))
@@ -142,8 +142,24 @@ QPACK:
    (cl-http3-codec:make-qpack-decoder) block))
 ```
 
-The QPACK codec currently uses the static table. Dynamic-table references are
-rejected rather than decoded incorrectly.
+QPACK encoder and decoder state is per connection and direction.  With a
+positive `:max-table-capacity` the encoder inserts dynamic entries and uses
+acknowledged ones; `qpack-encode` returns the field section and the encoder
+stream octets:
+
+```lisp
+(multiple-value-bind (section encoder-stream)
+    (cl-http3-codec:qpack-encode encoder fields :stream-id 4)
+  ...)
+
+(cl-http3-codec:qpack-decoder-receive decoder encoder-stream)
+(multiple-value-bind (fields status)
+    (cl-http3-codec:qpack-decode decoder section :stream-id 4)
+  ...) ; status is NIL or :BLOCKED
+
+(cl-http3-codec:qpack-encoder-receive
+ encoder (cl-http3-codec:qpack-decoder-take-instructions decoder))
+```
 
 See `examples/http3-frames.lisp`.  A QUIC socket example belongs with a QUIC
 transport, not with this codec.
