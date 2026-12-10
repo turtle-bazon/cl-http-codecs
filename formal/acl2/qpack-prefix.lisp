@@ -116,3 +116,39 @@
        (equal (qpack-enc-int 63 6 #xc0) '(255 0))
        (equal (qpack-enc-int 1337 5 0) '(31 154 10))
        (equal (qpack-enc-int 1337 7 #x80) '(255 186 9))))
+
+;; With trailing bytes: the decoder must leave them untouched.  This is what
+;; the string layer needs after the length prefix.
+(defun qpack-dec-enc-tail (n acc shift tail)
+  (declare (xargs :measure (nfix n)))
+  (if (or (not (natp n)) (< n 128))
+      (mv (+ acc (* (nfix n) (expt 2 (nfix shift)))) tail)
+    (qpack-dec-enc-tail (floor n 128)
+                        (+ acc (* (mod n 128) (expt 2 (nfix shift))))
+                        (+ 7 (nfix shift))
+                        tail)))
+
+(defthm qpack-dec-rest-enc-rest-append
+  (implies (and (natp n) (natp acc) (natp shift))
+           (equal (qpack-dec-rest (append (qpack-enc-rest n) tail)
+                                  acc shift)
+                  (qpack-dec-enc-tail n acc shift tail)))
+  :hints (("Goal" :induct (qpack-dec-enc-tail n acc shift tail))))
+
+(defthm qpack-dec-enc-tail-correct
+  (implies (and (natp n) (natp acc) (natp shift))
+           (equal (qpack-dec-enc-tail n acc shift tail)
+                  (mv (+ acc (* n (expt 2 shift))) tail))))
+
+(defthm qpack-dec-int-enc-int-append
+  (implies (and (natp value)
+                (integerp prefix-bits)
+                (<= 1 prefix-bits)
+                (natp first-byte)
+                (equal (loghead prefix-bits first-byte) 0))
+           (equal (qpack-dec-int
+                   (append (qpack-enc-int value prefix-bits first-byte) tail)
+                   prefix-bits)
+                  (mv value tail)))
+  :hints (("Goal" :cases ((< value (qpack-low-mask prefix-bits)))
+           :in-theory (enable qpack-enc-int qpack-dec-int))))

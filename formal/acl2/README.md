@@ -10,6 +10,7 @@ Use ACL2 8.5 with its system books installed:
 cd formal/acl2
 acl2
 ACL2 !> (certify-book "qpack-prefix")
+ACL2 !> (certify-book "qpack-string")
 ACL2 !> (certify-book "qpack-prefix-vectors")
 ACL2 !> (include-book "qpack-prefix")
 ACL2 !> :q
@@ -30,6 +31,10 @@ The book proves:
 
 The first octet's low `P` bits are modeled with `loghead`, which is the same
 masking operation as the implementation's `logand` with `low-mask`.
+
+`qpack-string.lisp` models the identity (H=0) string form: a length prefix,
+then that many octets.  It proves that a true list of octets round-trips and
+that the decoder leaves trailing bytes untouched.
 
 `qpack-prefix-vectors.lisp` is a generated differential check: 60 random
 values, prefix widths, and flag bytes produced by `cl-http3-codec`.  Regenerate
