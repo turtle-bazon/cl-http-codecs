@@ -5,8 +5,10 @@
 
 #-quicklisp
 (load (merge-pathnames "quicklisp/setup.lisp" (user-homedir-pathname)))
-(push #p"./" ql:*local-project-directories*)
-(ql:register-local-projects)
+(asdf:initialize-source-registry
+ (list :source-registry
+       (list :tree (namestring (truename ".")))
+       :inherit-configuration))
 (ql:quickload :cl-http3-codec)
 
 (defparameter *count* 60)

@@ -3,48 +3,72 @@ name: tests
 on:
   push:
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
   test:
+    name: Test (${{ matrix.lisp }})
     runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        lisp: [sbcl, ccl, ecl]
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install SBCL 2.6.7
+      - name: Install Lisp
         run: |
           sudo apt-get update
           sudo apt-get install -y curl bzip2
-          curl -fsSL -o /tmp/sbcl.tar.bz2 \
-            https://downloads.sourceforge.net/project/sbcl/sbcl/2.6.7/sbcl-2.6.7-x86-64-linux-binary.tar.bz2
-          tar xjf /tmp/sbcl.tar.bz2 -C /tmp
-          cd /tmp/sbcl-2.6.7-x86-64-linux
-          sudo sh install.sh
-          echo "/usr/local/bin" >> "$GITHUB_PATH"
-          /usr/local/bin/sbcl --version
+          case "${{ matrix.lisp }}" in
+            sbcl)
+              curl -fsSL -o "$RUNNER_TEMP/sbcl.tar.bz2" \
+                https://downloads.sourceforge.net/project/sbcl/sbcl/2.6.7/sbcl-2.6.7-x86-64-linux-binary.tar.bz2
+              tar xjf "$RUNNER_TEMP/sbcl.tar.bz2" -C "$RUNNER_TEMP"
+              (cd "$RUNNER_TEMP/sbcl-2.6.7-x86-64-linux" && sudo sh install.sh)
+              echo "LISP_BIN=sbcl" >> "$GITHUB_ENV"
+              ;;
+            ccl)
+              curl -fsSL https://github.com/Clozure/ccl/releases/download/v1.14/ccl-1.14-linuxx86.tar.gz -o "$RUNNER_TEMP/ccl.tar.gz"
+              tar -xzf "$RUNNER_TEMP/ccl.tar.gz" -C "$RUNNER_TEMP"
+              echo "CCL_DEFAULT_DIRECTORY=$RUNNER_TEMP/ccl" >> "$GITHUB_ENV"
+              echo "LISP_BIN=$RUNNER_TEMP/ccl/lx86cl64" >> "$GITHUB_ENV"
+              ;;
+            ecl)
+              sudo apt-get install -y ecl
+              echo "LISP_BIN=ecl" >> "$GITHUB_ENV"
+              ;;
+          esac
 
-      - name: Cache Quicklisp
-        uses: actions/cache@v4
-        with:
-          path: ~/quicklisp
-          key: quicklisp-${{ runner.os }}
-
-      - name: Install Quicklisp
+      - name: Install Quicklisp and bazon-public dist
         run: |
-          if [ ! -f "$HOME/quicklisp/setup.lisp" ]; then
-            curl -fsSLO https://beta.quicklisp.org/quicklisp.lisp
-            sbcl --non-interactive \
-              --load quicklisp.lisp \
-              --eval '(quicklisp-quickstart:install)'
-          fi
-
-      - name: Install bazon-public dist
-        run: |
-          sbcl --non-interactive \
-            --load "$HOME/quicklisp/setup.lisp" \
-            --eval '(unless (ql-dist:find-dist "bazon-public") (ql-dist:install-dist "http://packages.bazon.ru/ql/bazon-public.txt" :prompt nil))'
+          curl -fsSL https://beta.quicklisp.org/quicklisp.lisp -o "$RUNNER_TEMP/quicklisp.lisp"
+          case "${{ matrix.lisp }}" in
+            sbcl)
+              sbcl --non-interactive --load "$RUNNER_TEMP/quicklisp.lisp" \
+                --eval '(quicklisp-quickstart:install)'
+              sbcl --non-interactive --load "$HOME/quicklisp/setup.lisp" \
+                --eval '(ql-dist:install-dist "http://packages.bazon.ru/ql/bazon-public.txt" :prompt nil)'
+              ;;
+            ccl)
+              "$LISP_BIN" -n --batch --load "$RUNNER_TEMP/quicklisp.lisp" \
+                --eval '(quicklisp-quickstart:install)' --eval '(ccl:quit)'
+              "$LISP_BIN" -n --batch --load "$HOME/quicklisp/setup.lisp" \
+                --eval '(ql-dist:install-dist "http://packages.bazon.ru/ql/bazon-public.txt" :prompt nil)' \
+                --eval '(ccl:quit)'
+              ;;
+            ecl)
+              ecl --norc --load "$RUNNER_TEMP/quicklisp.lisp" \
+                --eval '(quicklisp-quickstart:install)' --eval '(ext:quit 0)'
+              ecl --norc --load "$HOME/quicklisp/setup.lisp" \
+                --eval '(ql-dist:install-dist "http://packages.bazon.ru/ql/bazon-public.txt" :prompt nil)' \
+                --eval '(ext:quit 0)'
+              ;;
+          esac
 
       - name: Run codec tests
-        run: make test
+        run: make test LISP="$LISP_BIN"

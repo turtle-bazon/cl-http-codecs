@@ -3,7 +3,7 @@
   :version "0.0.1.0"
   :author "turtle"
   :license "GPL-3.0-or-later"
-  :depends-on ("ironclad-unsafe" "cl-base64")
+  :depends-on ("ironclad-unsafe/digest/sha1" "cl-base64")
   :serial t
   :components ((:module "src"
                 :serial t
