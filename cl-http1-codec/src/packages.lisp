@@ -19,6 +19,7 @@
    #:parse-http-request
    #:parse-http-response
    ;; Streaming parser
+   #:+default-body-limit+
    #:http1-parser
    #:make-http1-parser
    #:http1-parser-feed

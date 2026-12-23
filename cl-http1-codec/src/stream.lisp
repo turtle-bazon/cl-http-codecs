@@ -16,6 +16,10 @@
              (format stream "HTTP/1 parse error: ~A"
                      (http1-parse-error-reason condition)))))
 
+(defparameter +default-body-limit+ (* 256 1024 1024)
+  "Default maximum response/request body the streaming parser accepts.
+A caller that really wants an unbounded body passes BODY-LIMIT NIL.")
+
 (defstruct (http1-parser (:constructor %make-http1-parser))
   (kind :request :type (member :request :response))
   callbacks
@@ -28,7 +32,7 @@
   (header-limit 65536 :type fixnum)
   (header-count 0 :type fixnum)
   (header-count-limit 128 :type fixnum)
-  (body-limit nil)
+  (body-limit +default-body-limit+)
   (body-bytes 0 :type fixnum)
   (headers nil)
   (trailers nil)
@@ -393,6 +397,8 @@
                (when (> digits 20)
                  (%stream-fail parser "Content-Length is too long"))
                (setf value (+ (* value 10) (- code 48)))
+               (when (> value most-positive-fixnum)
+                 (%stream-fail parser "Content-Length is too large ~S" text))
                (when (> value #xFFFFFFFFFFFFFFFF)
                  (%stream-fail parser "Content-Length is too long"))))
     (unless (plusp digits)
@@ -513,7 +519,8 @@
              (size 0)
              (digits 0))
         (declare (type (simple-array (unsigned-byte 8) (*)) buffer)
-                 (type fixnum position size digits))
+                 (type fixnum position digits)
+                 (type integer size))
         (loop while (and (< position line-end)
                          (/= (aref buffer position) 59))
               do (let ((digit (%stream-hex-digit (aref buffer position))))
@@ -526,9 +533,13 @@
                    (incf position)))
         (unless (plusp digits)
           (%stream-fail parser "invalid chunk size"))
+        (when (> size most-positive-fixnum)
+          (%stream-fail parser "chunk size is too large"))
         (%stream-advance parser next)
         (if (zerop size)
-            (setf (http1-parser-state parser) :trailers)
+            (setf (http1-parser-state parser) :trailers
+                  (http1-parser-header-bytes parser) 0
+                  (http1-parser-header-count parser) 0)
             (setf (http1-parser-chunk-remaining parser) size
                   (http1-parser-state parser) :chunk-data))))))
 
@@ -572,6 +583,17 @@
         ((= line-start line-end)
          (%stream-end parser (nreverse (http1-parser-trailers parser))))
         (t
+         ;; Trailers are header fields too: the same size and count limits
+         ;; bound a peer that never sends the closing blank line.
+         (incf (http1-parser-header-bytes parser) (- next line-start))
+         (when (> (http1-parser-header-bytes parser)
+                  (http1-parser-header-limit parser))
+           (%stream-fail parser "trailers exceed ~D bytes"
+                         (http1-parser-header-limit parser)))
+         (incf (http1-parser-header-count parser))
+         (when (> (http1-parser-header-count parser)
+                  (http1-parser-header-count-limit parser))
+           (%stream-fail parser "too many trailers"))
          (let ((pair (%stream-header parser line-start line-end)))
            (push pair (http1-parser-trailers parser))
            (%stream-call parser (getf (http1-parser-callbacks parser) :on-header)
@@ -676,7 +698,7 @@
                             (line-limit 8192)
                             (header-limit 65536)
                             (header-count-limit 128)
-                            body-limit)
+                            (body-limit +default-body-limit+))
   "Create an incremental HTTP/1 parser.
 
 KIND is :REQUEST or :RESPONSE.  REQUEST-METHOD is used for responses so a

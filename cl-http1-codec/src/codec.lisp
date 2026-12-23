@@ -217,32 +217,132 @@ or (values nil consumed-so-far) if incomplete."
 
 ;;; ---- Serialization ----
 
+;;; ---- Serialization validation ----
+
+;;; Serialization is where untrusted values turn into wire bytes: a CR, LF
+;;; or NUL in a method, request target, header name/value or reason phrase
+;;; would end one line and begin another.  Refuse those bytes here so every
+;;; user of the codec gets the check, not only one client.
+
+(defun %serialize-error (format &rest arguments)
+  (error 'simple-error
+         :format-control format
+         :format-arguments arguments))
+
+(defun %validate-method (method)
+  "METHOD as a non-empty RFC 9110 token, or a serialization error."
+  (let ((text (cond ((null method) "GET")
+                    ((symbolp method) (symbol-name method))
+                    ((stringp method) method)
+                    (t (%serialize-error "HTTP method must be a string or symbol, got ~S"
+                                         method)))))
+    (when (zerop (length text))
+      (%serialize-error "HTTP method must not be empty"))
+    (loop for char across text
+          for code = (char-code char)
+          unless (or (<= 48 code 57)
+                     (<= 65 code 90)
+                     (<= 97 code 122)
+                     (member char '(#\! #\# #\$ #\% #\& #\' #\* #\+ #\- #\.
+                                    #\^ #\_ #\` #\| #\~)))
+            do (%serialize-error "invalid HTTP method byte ~S in ~S" char text))
+    text))
+
+(defun %validate-target (target)
+  "TARGET as an origin-form/absolute-form request target without controls
+or spaces: a space would split the request line in two."
+  (let ((text (cond ((null target) "/")
+                    ((stringp target) target)
+                    (t (%serialize-error "HTTP request target must be a string, got ~S"
+                                         target)))))
+    (when (zerop (length text))
+      (%serialize-error "HTTP request target must not be empty"))
+    (loop for char across text
+          for code = (char-code char)
+          when (or (<= code 32) (= code 127))
+            do (%serialize-error "invalid HTTP request target byte ~D" code))
+    text))
+
+(defun %validate-header-name (name)
+  (unless (stringp name)
+    (%serialize-error "HTTP header name must be a string, got ~S" name))
+  (when (zerop (length name))
+    (%serialize-error "HTTP header name must not be empty"))
+  (loop for char across name
+        for code = (char-code char)
+        unless (or (<= 48 code 57)
+                   (<= 65 code 90)
+                   (<= 97 code 122)
+                   (member char '(#\! #\# #\$ #\% #\& #\' #\* #\+ #\- #\.
+                                  #\^ #\_ #\` #\| #\~)))
+          do (%serialize-error "invalid HTTP header name byte ~S in ~S" char name))
+  name)
+
+(defun %validate-header-value (value)
+  (unless (stringp value)
+    ;; Existing callers sometimes pass a number or symbol; formatting it is
+    ;; harmless as long as the resulting text has no line/control bytes.
+    (setf value (princ-to-string value)))
+  (loop for char across value
+        for code = (char-code char)
+        when (or (= code 127)
+                 (and (< code 32) (/= code 9)))
+          do (%serialize-error "invalid HTTP header value byte ~D" code))
+  value)
+
+(defun %validate-reason (reason)
+  (when (null reason) (return-from %validate-reason ""))
+  (unless (stringp reason)
+    (setf reason (princ-to-string reason)))
+  (loop for char across reason
+        for code = (char-code char)
+        when (or (= code 127)
+                 (and (< code 32) (/= code 9)))
+          do (%serialize-error "invalid HTTP reason-phrase byte ~D" code))
+  reason)
+
 (defun serialize-headers (headers)
   "Serialize headers alist to octets."
-  (let ((result (make-array 0 :element-type '(unsigned-byte 8) :fill-pointer t :adjustable t)))
+  (let ((pairs nil))
     (dolist (pair headers)
-      (let ((line (format nil "~A: ~A~C~C" (car pair) (cdr pair) #\Return #\Linefeed)))
-        (let ((octets (string-to-octets line)))
-          (loop for b across octets do (vector-push-extend b result)))))
-    result))
+      (unless (consp pair)
+        (%serialize-error "HTTP header must be a cons pair, got ~S" pair))
+      (let ((value (cdr pair)))
+        (when (null value)
+          (%serialize-error "HTTP header pair has no value: ~S" pair))
+        (when (and (consp value) (not (null (cdr value))))
+          (%serialize-error "HTTP header pair has extra fields: ~S" pair))
+        (when (consp value)
+          (setf value (car value)))
+        (%validate-header-name (car pair))
+        (%validate-header-value value)
+        (push (cons (car pair) value) pairs)))
+    (let ((result (make-array 0 :element-type '(unsigned-byte 8) :fill-pointer t :adjustable t)))
+      (dolist (pair (nreverse pairs))
+        (let ((line (format nil "~A: ~A~C~C" (car pair) (cdr pair) #\Return #\Linefeed)))
+          (let ((octets (string-to-octets line)))
+            (loop for b across octets do (vector-push-extend b result)))))
+      result)))
 
 (defun serialize-http-request (request)
   "Serialize an HTTP request to an octet vector."
-  (let ((result (make-array 0 :element-type '(unsigned-byte 8) :fill-pointer t :adjustable t)))
+  (let ((method (%validate-method (http-request-method request)))
+        (uri (%validate-target (http-request-uri request)))
+        (headers (http-message-headers request))
+        (result (make-array 0 :element-type '(unsigned-byte 8) :fill-pointer t :adjustable t)))
     (let ((request-line (format nil "~A ~A HTTP/~D.~D~C~C"
-                                (or (http-request-method request) "GET")
-                                (or (http-request-uri request) "/")
+                                method
+                                uri
                                 (http-message-version-major request)
                                 (http-message-version-minor request)
                                 #\Return #\Linefeed)))
       (loop for b across (string-to-octets request-line) do (vector-push-extend b result)))
-    (let ((headers (http-message-headers request)))
-      ;; Add Content-Length if body present and not already specified
-      (when (and (http-message-body request)
-                 (null (assoc "content-length" headers :test #'string-equal)))
-        (setf headers (append headers (list (cons "Content-Length"
-                                                  (princ-to-string (length (http-message-body request))))))))
-      (loop for b across (serialize-headers headers) do (vector-push-extend b result)))
+    ;; Add Content-Length if body present and not already specified
+    (when (and (http-message-body request)
+               (null (assoc "content-length" headers :test #'string-equal)))
+      (setf headers (append headers (list (cons "Content-Length"
+                                                (princ-to-string (length (http-message-body request))))))))
+    (loop for b across (serialize-headers headers) do (vector-push-extend b result))
     ;; Empty line ending headers
     (vector-push-extend 13 result) (vector-push-extend 10 result)
     ;; Body
@@ -253,13 +353,14 @@ or (values nil consumed-so-far) if incomplete."
 
 (defun serialize-http-response (response)
   "Serialize an HTTP response to an octet vector."
-  (let ((result (make-array 0 :element-type '(unsigned-byte 8) :fill-pointer t :adjustable t)))
+  (let ((result (make-array 0 :element-type '(unsigned-byte 8) :fill-pointer t :adjustable t))
+        (reason (%validate-reason (or (http-response-reason response)
+                                      (status-reason (http-response-status response))))))
     (let ((status-line (format nil "HTTP/~D.~D ~D ~A~C~C"
                                (http-message-version-major response)
                                (http-message-version-minor response)
                                (http-response-status response)
-                               (or (http-response-reason response)
-                                   (status-reason (http-response-status response)))
+                               reason
                                #\Return #\Linefeed)))
       (loop for b across (string-to-octets status-line) do (vector-push-extend b result)))
     (let ((headers (http-message-headers response)))
