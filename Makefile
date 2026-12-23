@@ -1,16 +1,24 @@
 LISP            ?= sbcl
 QUICKLISP_SETUP ?= $(HOME)/quicklisp/setup.lisp
-LISP_NAME       := $(notdir $(LISP))
+# Use the shell so a Lisp path containing spaces is not split by make's notdir.
+LISP_NAME       := $(shell basename "$(LISP)")
 
-ifeq ($(LISP_NAME),sbcl)
+# Disable Quicklisp's local-projects searcher: tests resolve systems from the
+# checkout and dists, and ECL on Windows returns NIL for file-write-date on a
+# directory, which breaks the local-projects index freshness check.
+QL_INIT = --load "$(QUICKLISP_SETUP)" --eval '(setf ql:*local-project-directories* nil)'
+
+ifneq (,$(filter sbcl sbcl.exe,$(LISP_NAME)))
 LISP_BATCH_FLAGS ?= --non-interactive
 LISP_HEAP_FLAGS  ?= --dynamic-space-size 4096
-else ifeq ($(LISP_NAME),ecl)
+else ifneq (,$(filter ecl ecl.exe,$(LISP_NAME)))
 LISP_BATCH_FLAGS ?= --norc
 LISP_HEAP_FLAGS  ?=
-else ifneq (,$(filter ccl lx86cl lx86cl64,$(LISP_NAME)))
+else ifneq (,$(filter ccl lx86cl lx86cl64 lx86cl64.exe lx86cl.exe wx86cl wx86cl64 wx86cl64.exe wx86cl.exe darm64cl,$(LISP_NAME)))
+ifneq (,$(filter lx86cl lx86cl64 lx86cl64.exe lx86cl.exe wx86cl wx86cl64 wx86cl64.exe wx86cl.exe darm64cl,$(LISP_NAME)))
 CCL_DEFAULT_DIRECTORY ?= $(dir $(abspath $(LISP)))
 export CCL_DEFAULT_DIRECTORY
+endif
 LISP_BATCH_FLAGS ?= -n --batch
 LISP_HEAP_FLAGS  ?=
 else
@@ -22,10 +30,13 @@ LISP_FLAGS ?= $(LISP_HEAP_FLAGS)
 
 # Discover systems from this checkout with ASDF's source registry rather than
 # Quicklisp local projects, which would write a system-index.txt into the tree.
-ASDF_TREE = --eval '(asdf:initialize-source-registry (list :source-registry (list :tree "$(CURDIR)/") :inherit-configuration))'
+# CL_HTTP_CODECS_ROOT may be a Windows mixed path when native Windows Lisps
+# run under MSYS2, where CURDIR would be an unusable POSIX path.
+CL_HTTP_CODECS_ROOT ?= $(CURDIR)
+ASDF_TREE = --eval '(asdf:initialize-source-registry (list :source-registry (list :tree "$(patsubst %/,%,$(CL_HTTP_CODECS_ROOT))/") :inherit-configuration))'
 
-RUN = $(LISP) $(LISP_FLAGS) $(LISP_BATCH_FLAGS) \
-      --load $(QUICKLISP_SETUP) $(ASDF_TREE)
+RUN = "$(LISP)" $(LISP_FLAGS) $(LISP_BATCH_FLAGS) \
+      $(QL_INIT) $(ASDF_TREE)
 
 BENCH_HTTP1_OUT ?= benchmarks/results.tsv
 
