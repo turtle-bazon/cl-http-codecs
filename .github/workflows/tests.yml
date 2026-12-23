@@ -9,8 +9,8 @@ permissions:
   contents: read
 
 jobs:
-  test:
-    name: Test (${{ matrix.lisp }})
+  linux:
+    name: Linux (${{ matrix.lisp }})
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
